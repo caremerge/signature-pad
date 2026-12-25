@@ -954,32 +954,34 @@ function SignaturePad (selector, options) {
     return r.deviation = Math.sqrt(r.variance = s / t), r;
   }
 
-  // Matrices look like this:
-  // q = [[1,2,3],
-  //      [4,5,6],
-  //      [7,3,9]];
+  // M x B = C, where M is the N x N tridiagonal matrix
+  // [[4,1,0,...],
+  //  [1,4,1,...],
+  //  [0,1,4,...],
+  //  ...]
+  // M is never built: it is solved with the Thomas algorithm, which is linear
+  // in N. Signature JSON can be submitted by anyone, and inverting a dense M
+  // is cubic in the number of points of a stroke.
 
-  // M x B = C
-  // M-1 x M x B = M-1 x C
-  // I x B = M-1 x C
+  function solve141System (C) {
+    var N = C.length
+      , scratch = new Array(N)
+      , B = new Array(N)
+      , i, m
 
-  function generate141Matrix (N) {
-    result = [];
-    for (var row = 0; row < N; row++) {
-      var newRow = [];
-      for (var col = 0; col < N; col++) {
-        if (col == row) {
-          newRow.push(4);
-        } else if (Math.abs(row - col) == 1) {
-          newRow.push(1);
-        } else {
-          newRow.push(0);
-        };
-      };
-      result.push(newRow);
+    scratch[0] = 1 / 4
+    B[0] = [C[0][0] / 4, C[0][1] / 4]
+    for (i = 1; i < N; i++) {
+      m = 4 - scratch[i - 1]
+      scratch[i] = 1 / m
+      B[i] = [(C[i][0] - B[i - 1][0]) / m, (C[i][1] - B[i - 1][1]) / m]
     }
-    return result;
-  };
+    for (i = N - 2; i >= 0; i--) {
+      B[i][0] -= scratch[i] * B[i + 1][0]
+      B[i][1] -= scratch[i] * B[i + 1][1]
+    }
+    return B
+  }
 
   function generateConstantMatrix (sampledPoints) {
     // given an vector of N points, this should return N-2 ordered pairs
@@ -1053,9 +1055,8 @@ function SignaturePad (selector, options) {
     }
 
     // Below here we have enough points to generate a cubic bezier
-    var M = generate141Matrix(sampledPoints.length - 2);
     var C = generateConstantMatrix(sampledPoints);
-    var B = numeric.dot(numeric.inv(M), C);
+    var B = solve141System(C);
 
     // B-spline control points also include the endpoints of the sampled data
     // These are the B Splines3
@@ -1067,15 +1068,13 @@ function SignaturePad (selector, options) {
   /*
   How does this basically work? Like this:
 
-  var M = generate141Matrix(3);
-
   var sampledPoints = [[1,-1],
                        [-1,2],
                        [1,4],
                        [4,3],
                        [7,5]]
   var C = generateConstantMatrix(sampledPoints);
-  var B = numeric.dot(numeric.inv(M), C);
+  var B = solve141System(C);
   convertBSplineControlPointsToBezierControlPoints(B);
   */
 
